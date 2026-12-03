@@ -160,6 +160,12 @@ function createDefaultDatabase() {
       ticketPanelBanner: null,
       ticketPanelThumbnail: null,
       ticketPanelColor: null,
+      ticketManagementEmojis: {
+        claim: "<a:article_gif:1573070281214394398>",
+        finish: "<a:Real104:1530038051664035983>",
+        addMember: "<:adicionar:1433902136437244056>",
+        rename: "<:edit:1549732986226868326>"
+      },
       mediatorQueueTitle: "FILA MEDIADORES",
       mediatorQueueDescription: null,
       mediatorQueueBanner: null,
@@ -439,7 +445,7 @@ function consecutiveWins(userId) {
 }
 
 function syncPlayerMatchHistory(bet, persist = true) {
-  if (!bet?.id || bet.status !== "finished" || !bet.winnerId || !Array.isArray(bet.players) || !bet.players.length) return;
+  if (!bet?.id || !["finished", "cancelled"].includes(bet.status) || !Array.isArray(bet.players) || !bet.players.length) return;
   db.playerMatchLogs = db.playerMatchLogs || {};
   const outcomeFor = playerId => {
     if (bet.status === "cancelled") return "cancelled";
@@ -492,7 +498,6 @@ function filterPlayerHistory(entries, filter) {
     all: () => true,
     wins: entry => entry.outcome === "win",
     losses: entry => entry.outcome === "loss",
-    pending: entry => entry.outcome === "pending",
     closed: entry => entry.outcome === "cancelled" || entry.outcome === "closed"
   };
   return entries.filter(predicates[filter] || predicates.all).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -503,7 +508,7 @@ function playerHistoryTranscript(user, entries, filter, guild) {
     totals[entry.outcome] = (totals[entry.outcome] || 0) + 1;
     return totals;
   }, {});
-  const filterNames = { all: "Todas as partidas", wins: "Vitórias", losses: "Derrotas", pending: "Em andamento", closed: "Encerradas" };
+  const filterNames = { all: "Todas as partidas", wins: "Vitórias", losses: "Derrotas", closed: "Encerradas" };
   const lines = [
     "FANTOS E-SPORTS | HISTÓRICO INDIVIDUAL",
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
@@ -511,8 +516,8 @@ function playerHistoryTranscript(user, entries, filter, guild) {
     `Servidor: ${guild.name}`,
     `Filtro: ${filterNames[filter] || filterNames.all}`,
     `Partidas registradas: ${entries.length}`,
-    `Vitórias: ${outcomes.win || 0} | Derrotas: ${outcomes.loss || 0} | Aguardando: ${outcomes.pending || 0} | Canceladas/encerradas: ${(outcomes.cancelled || 0) + (outcomes.closed || 0)}`,
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+    `Vitórias: ${outcomes.win || 0} | Derrotas: ${outcomes.loss || 0} | Encerradas: ${(outcomes.cancelled || 0) + (outcomes.closed || 0)}`,
+    "",
     ""
   ];
   const formatDate = timestamp => new Date(timestamp || Date.now()).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -529,7 +534,8 @@ function playerHistoryTranscript(user, entries, filter, guild) {
       `Valor: ${money(entry.value)} | Resultado: ${playerHistoryOutcomeLabel(entry)}`,
       `Adversário${opponentNames.length === 1 ? "" : "s"}: ${opponentNames.join(", ") || "Não informado"}`,
       `Mediador: ${entry.mediatorId ? (guild.members.cache.get(entry.mediatorId)?.displayName || client.users.cache.get(entry.mediatorId)?.username || "Responsável") : "Não atribuído"}`,
-      "────────────────────────────────────────",
+      "",
+      ...(db.bets?.[entry.betId]?.transcriptText ? ["TRANSCRIPT DA CONVERSA", db.bets[entry.betId].transcriptText, ""] : []),
       ""
     );
   });
@@ -542,43 +548,64 @@ function playerHistoryPanel(user, entries) {
     count[entry.outcome] = (count[entry.outcome] || 0) + 1;
     return count;
   }, {});
-  const recent = entries.slice(0, 6);
-  const preview = recent.length
-    ? recent.map((entry, index) => {
-        const opponent = entry.opponentIds?.map(id => `<@${id}>`).join(", ") || "Não informado";
-        return `> **${String(index + 1).padStart(2, "0")} · ${entry.format} ${modalityName(entry.modality)}**  \`${money(entry.value)}\`\n> Modo: \`${entry.mode ? String(entry.mode).replaceAll("_", " ") : "padrão"}\`\n> Adversário: ${opponent}\n> Resultado: **${playerHistoryOutcomeLabel(entry)}**`;
-      }).join("\n\n")
-    : "_Ainda não há partidas registradas para este jogador._";
-  return makeEmbed(`HISTÓRICO DE PARTIDAS | ${(user.globalName || user.username).toLocaleUpperCase("pt-BR")}`, [
+  return makeEmbed("HISTÓRICO DE PARTIDA", [
     `> **Jogador:** <@${user.id}>`,
     `> **Partidas registradas:** \`${entries.length}\``,
     "",
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-    "**RESUMO DO HISTÓRICO**",
-    `> 🏆 Vitórias　\`${totals.win || 0}\`　•　❌ Derrotas　\`${totals.loss || 0}\``,
-    `> ⏳ Em andamento　\`${totals.pending || 0}\`　•　📁 Encerradas/canceladas　\`${(totals.closed || 0) + (totals.cancelled || 0)}\``,
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-    "**PARTIDAS RECENTES**",
-    preview,
-    "",
-    "_Use os botões abaixo para baixar um transcript filtrado._"
+    "**RESUMO**",
+    `> <a:Coroa:1472376915787780343> Vitórias: \`${totals.win || 0}\``,
+    `> <a:12759991347086664691:1520157951124574309> Derrotas: \`${totals.loss || 0}\``,
+    `> <:arquivo:1545472042709557398> Encerradas: \`${(totals.closed || 0) + (totals.cancelled || 0)}\``
   ].join("\n")).setTimestamp();
 }
 
-function playerHistoryButtons(playerId, requesterId, ticketId) {
-  const button = (filter, label, style) => new ButtonBuilder()
-    .setCustomId(`playerlog_dl|${filter}|${playerId}|${requesterId}|${ticketId}`)
-    .setLabel(label)
-    .setStyle(style);
-  return [
-    new ActionRowBuilder().addComponents(
-      button("all", "Baixar tudo", ButtonStyle.Primary),
-      button("wins", "Vitórias", ButtonStyle.Success),
-      button("losses", "Derrotas", ButtonStyle.Danger),
-      button("pending", "Em andamento", ButtonStyle.Secondary),
-      button("closed", "Encerradas", ButtonStyle.Secondary)
-    )
-  ];
+function playerHistorySelectMenu(playerId, requesterId, ticketId) {
+  return [new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`playerlog_filter|${playerId}|${requesterId}|${ticketId}`)
+      .setPlaceholder("Selecionar histórico para baixar")
+      .addOptions(
+        { label: "Todas as partidas", value: "all", description: "Baixar o histórico completo." },
+        { label: "Vitórias", value: "wins", description: "Baixar os transcripts das vitórias registradas." },
+        { label: "Derrotas", value: "losses", description: "Baixar os transcripts das derrotas registradas." },
+        { label: "Encerradas", value: "closed", description: "Baixar partidas encerradas sem resultado ou canceladas." }
+      )
+  )];
+}
+
+function customEmojiComponentData(value) {
+  const match = String(value || "").trim().match(/^<(a?):([a-zA-Z0-9_]{2,32}):(\d{15,22})>$/);
+  return match
+    ? { name: match[2], id: match[3], ...(match[1] ? { animated: true } : {}) }
+    : null;
+}
+
+async function deliverPlayerHistoryTranscript(interaction, filter, playerId, requesterId, ticketId) {
+  if (interaction.user.id !== requesterId) return deny(interaction, "Este menu pertence ao responsável que consultou o histórico.");
+  if (!interaction.channel?.isThread?.() || interaction.channel.type !== ChannelType.PrivateThread) {
+    return deny(interaction, "Os downloads de histórico só funcionam dentro do tópico privado do ticket.");
+  }
+  const ticket = findTicketByChannel(interaction.guildId, interaction.channelId);
+  if (!ticket || ticket.id !== ticketId) return deny(interaction, "Este ticket não está mais aberto.");
+  if (!memberIsTicketResponsible(interaction.member)) return deny(interaction, "Somente um responsável de tickets pode baixar esses históricos.");
+
+  const rawHistory = db.playerMatchLogs?.[playerId] || {};
+  const entries = filterPlayerHistory(
+    Object.values(rawHistory).filter(entry => entry.guildId === interaction.guildId),
+    filter
+  );
+  const user = await client.users.fetch(playerId).catch(() => null) || { id: playerId, username: "Jogador", globalName: null };
+  const transcript = playerHistoryTranscript(user, entries, filter, interaction.guild);
+  const file = new AttachmentBuilder(Buffer.from(transcript, "utf8"), {
+    name: `historico_${playerId}_${filter}.txt`
+  });
+  const labels = { all: "completo", wins: "de vitórias", losses: "de derrotas", closed: "de partidas encerradas" };
+  return interaction.reply({
+    content: `Histórico ${labels[filter] || "completo"} de **${user.globalName || user.username}**.`,
+    files: [file],
+    flags: MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] }
+  });
 }
 
 function configEmbed() {
@@ -1750,21 +1777,22 @@ async function ticketCreationPanelEmbed(guild) {
 // autorizadas individualmente: somente cargos responsáveis podem utilizá-lo.
 // Painel pequeno dentro de cada ticket: manter os itens sem emojis, conforme solicitado.
 function ticketPanelComponents(ticketId, claimedBy = null) {
+  const emojiConfig = db.config.ticketManagementEmojis || {};
+  const options = [
+    { key: "claim", label: claimedBy ? "Ticket já assumido" : "Assumir Ticket", value: "claim", description: claimedBy ? "Este ticket já possui um responsável." : "Assuma este ticket como responsável." },
+    { key: "finish", label: "Finalizar ticket", value: "finish", description: "Finaliza este atendimento." },
+    { key: "addMember", label: "Adicionar membro", value: "add", description: "Adiciona um membro ao ticket." },
+    { key: "rename", label: "Mudar nome do canal", value: "rename", description: "Altera o nome deste ticket." }
+  ].map(({ key, ...option }) => {
+    const emoji = customEmojiComponentData(emojiConfig[key]);
+    return emoji ? { ...option, emoji } : option;
+  });
   return [
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`aux_panel|${ticketId}`)
         .setPlaceholder("Gerenciar ticket")
-        .addOptions([
-          {
-            label: claimedBy ? "Ticket já assumido" : "Assumir Ticket",
-            value: "claim",
-            description: claimedBy ? "Este ticket já possui um responsável." : "Assuma este ticket como responsável."
-          },
-          { label: "Finalizar ticket", value: "finish", description: "Finaliza este atendimento." },
-          { label: "Adicionar membro", value: "add", description: "Adiciona um membro ao ticket." },
-          { label: "Mudar nome do canal", value: "rename", description: "Altera o nome deste ticket." }
-        ])
+        .addOptions(options)
     )
   ];
 }
@@ -2306,64 +2334,69 @@ function sendBotLog(guildId, kind, title, description) {
 
 async function sendFinalizedBetTranscript(bet, guild) {
   if (!bet || bet.transcriptLogSentAt) return Boolean(bet?.transcriptLogSentAt);
+  if (!bet.transcriptText) {
+    const matchChannel = bet.channelId
+      ? (guild.channels.cache.get(bet.channelId) || await guild.channels.fetch(bet.channelId).catch(() => null))
+      : null;
+    const messages = [];
+    if (matchChannel?.messages?.fetch) {
+      let before;
+      while (true) {
+        const batch = await matchChannel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+        if (!batch.size) break;
+        messages.push(...batch.values());
+        const oldest = batch.last();
+        if (batch.size < 100 || !oldest || oldest.id === before) break;
+        before = oldest.id;
+      }
+    }
+    messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+    const displayUser = id => guild.members.cache.get(id)?.displayName
+      || client.users.cache.get(id)?.globalName
+      || client.users.cache.get(id)?.username
+      || `Jogador ${id}`;
+    const text = [
+      "TRANSCRIPT DA PARTIDA",
+      `Partida: ${bet.format} · ${modalityName(bet.modality)}${bet.mode ? ` · ${bet.mode}` : ""}`,
+      `Aposta: ${money(bet.value)} por jogador · Prêmio: ${money(Number(bet.value) * 2)}`,
+      `Jogadores: ${(bet.players || []).map(displayUser).join(" e ")}`,
+      `Mediador: ${bet.mediatorId ? displayUser(bet.mediatorId) : "Não informado"}`,
+      `Vencedor: ${bet.winnerId ? displayUser(bet.winnerId) : "Sem vencedor registrado"}`,
+      `Resultado: ${bet.resultType === "wo" ? "Vitória por W.O." : bet.winnerId ? "Vitória" : "Encerrada sem resultado"}`,
+      `Finalizada em: ${new Date(bet.finishedAt || Date.now()).toLocaleString("pt-BR")}`,
+      "",
+      "CONVERSA",
+      "────────────────────────"
+    ];
+    for (const message of messages) {
+      const stamp = new Date(message.createdTimestamp).toLocaleString("pt-BR");
+      const author = message.member?.displayName || message.author?.globalName || message.author?.username || "Bot";
+      let content = String(message.content || "");
+      for (const user of message.mentions?.users?.values?.() || []) {
+        content = content.replace(new RegExp(`<@!?${user.id}>`, "g"), `@${user.globalName || user.username}`);
+      }
+      text.push(`[${stamp}] ${author}${content ? `: ${content}` : ""}`);
+      for (const embed of message.embeds || []) {
+        if (embed.title) text.push(`  ${embed.title}`);
+        if (embed.description) text.push(`  ${embed.description.replace(/\n/g, "\n  ")}`);
+      }
+      for (const attachment of message.attachments?.values?.() || []) {
+        text.push(`  Arquivo: ${attachment.name || "anexo"} — ${attachment.url}`);
+      }
+    }
+    if (!messages.length) text.push("Não há mensagens disponíveis no tópico.");
+    bet.transcriptText = text.join("\n");
+    syncPlayerMatchHistory(bet, false);
+    saveDatabase();
+  }
+
   const logChannelId = db.config.logQueueChannelId || db.config.logBetChannelId;
   if (!logChannelId) return false;
   const logChannel = guild.channels.cache.get(logChannelId)
     || await guild.channels.fetch(logChannelId).catch(() => null);
   if (!logChannel?.isTextBased?.()) throw new Error("O canal de logs das filas não está acessível.");
 
-  const matchChannel = bet.channelId
-    ? (guild.channels.cache.get(bet.channelId) || await guild.channels.fetch(bet.channelId).catch(() => null))
-    : null;
-  const messages = [];
-  if (matchChannel?.messages?.fetch) {
-    let before;
-    while (true) {
-      const batch = await matchChannel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
-      if (!batch.size) break;
-      messages.push(...batch.values());
-      const oldest = batch.last();
-      if (batch.size < 100 || !oldest || oldest.id === before) break;
-      before = oldest.id;
-    }
-  }
-  messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
-  const displayUser = id => guild.members.cache.get(id)?.displayName
-    || client.users.cache.get(id)?.globalName
-    || client.users.cache.get(id)?.username
-    || `Jogador ${id}`;
-  const text = [
-    "TRANSCRIPT DA PARTIDA",
-    `Partida: ${bet.format} · ${modalityName(bet.modality)}${bet.mode ? ` · ${bet.mode}` : ""}`,
-    `Aposta: ${money(bet.value)} por jogador · Prêmio: ${money(Number(bet.value) * 2)}`,
-    `Jogadores: ${(bet.players || []).map(displayUser).join(" e ")}`,
-    `Mediador: ${bet.mediatorId ? displayUser(bet.mediatorId) : "Não informado"}`,
-    `Vencedor: ${bet.winnerId ? displayUser(bet.winnerId) : "Sem vencedor registrado"}`,
-    `Resultado: ${bet.resultType === "wo" ? "Vitória por W.O." : bet.winnerId ? "Vitória" : "Encerrada sem resultado"}`,
-    `Finalizada em: ${new Date(bet.finishedAt || Date.now()).toLocaleString("pt-BR")}`,
-    "",
-    "CONVERSA",
-    "────────────────────────"
-  ];
-  for (const message of messages) {
-    const stamp = new Date(message.createdTimestamp).toLocaleString("pt-BR");
-    const author = message.member?.displayName || message.author?.globalName || message.author?.username || "Bot";
-    let content = String(message.content || "");
-    for (const user of message.mentions?.users?.values?.() || []) {
-      content = content.replace(new RegExp(`<@!?${user.id}>`, "g"), `@${user.globalName || user.username}`);
-    }
-    text.push(`[${stamp}] ${author}${content ? `: ${content}` : ""}`);
-    for (const embed of message.embeds || []) {
-      if (embed.title) text.push(`  ${embed.title}`);
-      if (embed.description) text.push(`  ${embed.description.replace(/\n/g, "\n  ")}`);
-    }
-    for (const attachment of message.attachments?.values?.() || []) {
-      text.push(`  Arquivo: ${attachment.name || "anexo"} — ${attachment.url}`);
-    }
-  }
-  if (!messages.length) text.push("Não há mensagens disponíveis no tópico.");
-
-  const file = new AttachmentBuilder(Buffer.from(text.join("\n"), "utf8"), {
+  const file = new AttachmentBuilder(Buffer.from(bet.transcriptText, "utf8"), {
     name: `transcript-partida-${bet.id}.txt`
   });
   await logChannel.send({
@@ -2407,6 +2440,7 @@ function configButtons() {
           { label: "Canais dos Tickets", value: "config_ticket_channels", emoji: "📢", description: "Defina o canal de cada tipo de ticket." },
           { label: "Canais de Logs", value: "config_log_channels", emoji: "📋", description: "Escolha destinos de logs de filas, tickets, apostas e erros." },
           { label: "Configurar painel de Tickets", value: "config_ticket_panel", emoji: "🖼️", description: "Edite título, descrição, banner, thumbnail e cor." },
+          { label: "Emojis do painel de tickets", value: "config_ticket_management_emojis", emoji: "🎟️", description: "Edite os emojis das opções de gerenciamento do ticket." },
           { label: "Ver configuração completa", value: "config_view", emoji: "🔎", description: "Veja um resumo de todas as configurações." },
           { label: "Salvar configurações", value: "config_save", emoji: "💾", description: "Salve imediatamente as alterações atuais." }
         ])
@@ -2457,6 +2491,30 @@ function panelVisualModal(kind) {
       .setPlaceholder("#5865F2").setStyle(TextInputStyle.Short)
       .setRequired(false).setMaxLength(7).setValue(config[`${prefix}Color`] || config.embedColor || "#5865F2"))
   );
+  return modal;
+}
+
+function ticketManagementEmojiModal() {
+  const values = db.config.ticketManagementEmojis || {};
+  const modal = new ModalBuilder()
+    .setCustomId("ticket_management_emoji_modal")
+    .setTitle("Emojis do painel de tickets");
+  const inputs = [
+    ["claim", "Assumir ticket", "<a:article_gif:1573070281214394398>"],
+    ["finish", "Finalizar ticket", "<a:Real104:1530038051664035983>"],
+    ["addMember", "Adicionar membro", "<:adicionar:1433902136437244056>"],
+    ["rename", "Mudar nome do canal", "<:edit:1549732986226868326>"]
+  ];
+  modal.addComponents(...inputs.map(([key, label, placeholder]) =>
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId(`ticket_manager_emoji_${key}`)
+      .setLabel(label)
+      .setPlaceholder(placeholder)
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(100)
+      .setValue(values[key] || ""))
+  ));
   return modal;
 }
 
@@ -2864,7 +2922,7 @@ client.on("messageCreate", async message => {
       const history = db.playerMatchLogs[player.id];
       const entries = filterPlayerHistory(
         Object.values(Array.isArray(history) ? history : history || {}).filter(entry =>
-          entry.guildId === message.guild.id && (entry.outcome === "win" || entry.outcome === "loss")
+          entry.guildId === message.guild.id
         ),
         "all"
       );
@@ -2872,7 +2930,7 @@ client.on("messageCreate", async message => {
       const historyUser = { id: player.id, username: displayName, globalName: displayName };
       return message.reply({
         embeds: [playerHistoryPanel(historyUser, entries)],
-        components: playerHistoryButtons(player.id, message.author.id, ticket.id),
+        components: playerHistorySelectMenu(player.id, message.author.id, ticket.id),
         allowedMentions: { parse: [] }
       });
     }
@@ -3007,7 +3065,7 @@ client.on("messageCreate", async message => {
       if (recent) {
         const oldPanels = recent.filter(m =>
           m.author?.id === client.user.id &&
-          m.embeds?.[0]?.title === "🛠️ PAINEL DO RESPONSÁVEL"
+          /PAINEL DO RESPONSÁVEL/.test(m.embeds?.[0]?.title || "")
         );
         if (oldPanels.size) {
           await message.channel.bulkDelete(oldPanels, true).catch(async () => {
@@ -3017,12 +3075,12 @@ client.on("messageCreate", async message => {
       }
 
       await message.channel.send(standardDiscordPayload({
-        embeds: [makeEmbed("🛠️ PAINEL DO RESPONSÁVEL", [
-          `**Ticket:** <#${ticket.channelId}>`,
-          `👤 **Responsável:** <@${message.author.id}>`,
+        embeds: [makeEmbed("<:ferramenta:1554566240062808134> PAINEL DO RESPONSÁVEL", [
+          `<:ferramenta:1554566240062808134> **Ticket:** <#${ticket.channelId}>`,
+          `<:pessoas:1445619565718540488> **Responsável:** <@${message.author.id}>`,
           "",
           "Use o menu abaixo para gerenciar este atendimento.",
-          "🔒 Somente cargos responsáveis podem executar as ações."
+          "<:cadeado:1558301054687518791> Somente cargos responsáveis podem executar as ações."
         ].join("\n"))],
         components: ticketPanelComponents(ticket.id, ticket.claimedBy)
       })).catch(error => console.error("❌ Erro ao publicar painel .aux no ticket:", error));
@@ -3608,31 +3666,8 @@ client.on("interactionCreate", async interaction => {
       const playerLogDownload = interaction.customId.match(/^playerlog_dl\|(all|wins|losses|pending|closed)\|(\d{15,22})\|(\d{15,22})\|(\d{15,22})$/);
       if (playerLogDownload) {
         const [, filter, playerId, requesterId, ticketId] = playerLogDownload;
-        if (interaction.user.id !== requesterId) return deny(interaction, "Este menu pertence ao responsável que consultou o histórico.");
-        if (!interaction.channel?.isThread?.() || interaction.channel.type !== ChannelType.PrivateThread) {
-          return deny(interaction, "Os downloads de histórico só funcionam dentro do tópico privado do ticket.");
-        }
-        const ticket = findTicketByChannel(interaction.guildId, interaction.channelId);
-        if (!ticket || ticket.id !== ticketId) return deny(interaction, "Este ticket não está mais aberto.");
-        if (!memberIsTicketResponsible(interaction.member)) return deny(interaction, "Somente um responsável de tickets pode baixar esses históricos.");
-
-        const rawHistory = db.playerMatchLogs?.[playerId] || {};
-        const entries = filterPlayerHistory(
-          Object.values(Array.isArray(rawHistory) ? rawHistory : rawHistory).filter(entry => entry.guildId === interaction.guildId),
-          filter
-        );
-        const user = await client.users.fetch(playerId).catch(() => null) || { id: playerId, username: "Jogador", globalName: null };
-        const transcript = playerHistoryTranscript(user, entries, filter, interaction.guild);
-        const file = new AttachmentBuilder(Buffer.from(transcript, "utf8"), {
-          name: `historico_${playerId}_${filter}.txt`
-        });
-        const labels = { all: "completo", wins: "de vitórias", losses: "de derrotas", pending: "em andamento", closed: "de partidas encerradas" };
-        return interaction.reply({
-          content: `Transcript ${labels[filter]} do jogador **${user.globalName || user.username}**.`,
-          files: [file],
-          flags: MessageFlags.Ephemeral,
-          allowedMentions: { parse: [] }
-        });
+        if (filter === "pending") return deny(interaction, "A categoria Em andamento foi removida. Abra um histórico atualizado.");
+        return deliverPlayerHistoryTranscript(interaction, filter, playerId, requesterId, ticketId);
       }
 
       const filaSaveMatch = interaction.customId.match(/^fila_slot_save_([1-4])$/);
@@ -5275,6 +5310,35 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
+      if (interaction.customId === "ticket_management_emoji_modal") {
+        if (!(await requireAdmin(interaction))) return;
+        const fields = [
+          ["claim", "ticket_manager_emoji_claim"],
+          ["finish", "ticket_manager_emoji_finish"],
+          ["addMember", "ticket_manager_emoji_addMember"],
+          ["rename", "ticket_manager_emoji_rename"]
+        ];
+        const nextValues = {};
+        for (const [key, fieldId] of fields) {
+          const raw = interaction.fields.getTextInputValue(fieldId).trim();
+          if (!raw) {
+            nextValues[key] = null;
+            continue;
+          }
+          const resolved = await resolveCustomEmojiShortcodes(raw, interaction.guild);
+          if (!customEmojiComponentData(resolved)) {
+            return deny(interaction, `❌ O emoji de **${key}** não foi reconhecido. Use <:nome:ID> ou <a:nome:ID>.`);
+          }
+          nextValues[key] = resolved;
+        }
+        db.config.ticketManagementEmojis = nextValues;
+        saveDatabase();
+        return interaction.reply({
+          embeds: [makeEmbed("EMOJIS DO PAINEL DE TICKETS", "Emojis salvos. Os próximos painéis `.aux` usarão essas opções.")],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       /* PAINEL DE TICKETS */
       if (interaction.customId === "ticket_panel_modal") {
         if (!(await requireAdmin(interaction))) return;
@@ -5547,6 +5611,16 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.isStringSelectMenu()) {
+      const playerLogFilter = interaction.customId.match(/^playerlog_filter\|(\d{15,22})\|(\d{15,22})\|(\d{15,22})$/);
+      if (playerLogFilter) {
+        const [, playerId, requesterId, ticketId] = playerLogFilter;
+        const filter = interaction.values[0];
+        if (!["all", "wins", "losses", "closed"].includes(filter)) {
+          return deny(interaction, "Selecione uma categoria válida do histórico.");
+        }
+        return deliverPlayerHistoryTranscript(interaction, filter, playerId, requesterId, ticketId);
+      }
+
       if (interaction.customId === "config_menu") {
         if (!(await requireAdmin(interaction))) return;
         const selected = interaction.values[0];
@@ -5603,6 +5677,10 @@ client.on("interactionCreate", async interaction => {
         }
         if (selected === "config_pix_visual") {
           return safeShowModal(interaction, panelVisualModal("pix"));
+        }
+        if (selected === "config_ticket_management_emojis") {
+          if (!(await requireAdmin(interaction))) return;
+          return safeShowModal(interaction, ticketManagementEmojiModal());
         }
         if (selected === "config_ticket_channels") {
           return interaction.update({ embeds: [makeEmbed("CANAIS DOS TICKETS", "Escolha um canal para cada tipo de atendimento. Os seletores ficam abaixo desta embed; depois de escolher, você continuará nesta tela.")], content: "", components: configTicketChannelsComponents() });
