@@ -160,6 +160,11 @@ function createDefaultDatabase() {
       ticketPanelBanner: null,
       ticketPanelThumbnail: null,
       ticketPanelColor: null,
+      ticketWelcomeTitle: "{emoji} TICKET DE {ASSUNTO}",
+      ticketWelcomeDescription: "Seu atendimento privado está pronto. Conte para a equipe como podemos ajudar.\n\n**Assunto:** {assunto}\nA equipe responsável foi avisada e responderá por aqui.\n\nSe precisar acrescentar alguma informação, pode enviar nesta conversa.",
+      ticketWelcomeBanner: null,
+      ticketWelcomeThumbnail: null,
+      ticketWelcomeColor: null,
       ticketManagementEmojis: {
         claim: "<a:article_gif:1573070281214394398>",
         finish: "<a:Real104:1530038051664035983>",
@@ -1812,6 +1817,35 @@ function ticketPanelEmbed(ticket, guild) {
   ].join("\n"));
 }
 
+async function ticketWelcomeEmbed(ticket, guild) {
+  const c = db.config;
+  const type = TICKET_TYPES[ticket.type] || TICKET_TYPES.support;
+  const replacements = {
+    "{emoji}": type.emoji,
+    "{assunto}": type.label,
+    "{ASSUNTO}": type.label.toUpperCase(),
+    "{tipo}": type.label,
+    "{criador}": `<@${ticket.creatorId}>`
+  };
+  const applyTemplate = value => Object.entries(replacements).reduce(
+    (result, [placeholder, replacement]) => result.replaceAll(placeholder, replacement),
+    String(value || "")
+  );
+  const title = await resolveCustomEmojiShortcodes(
+    applyTemplate(c.ticketWelcomeTitle || "{emoji} TICKET DE {ASSUNTO}"), guild
+  );
+  const description = await resolveCustomEmojiShortcodes(
+    applyTemplate(c.ticketWelcomeDescription || "Seu atendimento privado está pronto.\n\n**Assunto:** {assunto}\nA equipe responsável foi avisada e responderá por aqui."), guild
+  );
+  const embed = new EmbedBuilder()
+    .setColor(c.ticketWelcomeColor || c.embedColor || "#5865F2")
+    .setTitle(title)
+    .setDescription(description);
+  if (c.ticketWelcomeBanner && validUrl(c.ticketWelcomeBanner)) embed.setImage(c.ticketWelcomeBanner);
+  if (c.ticketWelcomeThumbnail && validUrl(c.ticketWelcomeThumbnail)) embed.setThumbnail(c.ticketWelcomeThumbnail);
+  return embed;
+}
+
 
 function ticketResponsibleRoleIds() {
   return [
@@ -2147,14 +2181,7 @@ async function createTicketChannel(interaction, ticketType = "support") {
       `<@${interaction.user.id}>`,
       responsibleRoleMentions.join(" ")
     ].filter(Boolean).join(" "),
-    embeds: [makeEmbed(`${type.emoji} TICKET DE ${type.label.toUpperCase()}`, [
-      "Seu atendimento privado está pronto. Conte para a equipe como podemos ajudar.",
-      "",
-      `**Assunto:** ${type.label}`,
-      "A equipe responsável foi avisada e responderá por aqui.",
-      "",
-      "Se precisar acrescentar alguma informação, pode enviar nesta conversa."
-    ].join("\n"))],
+    embeds: [await ticketWelcomeEmbed(ticket, guild)],
     components: ticketPanelComponents(ticket.id)
   }));
   ticket.panelMessageId = welcomeMessage.id;
@@ -2440,6 +2467,7 @@ function configButtons() {
           { label: "Canais dos Tickets", value: "config_ticket_channels", emoji: "📢", description: "Defina o canal de cada tipo de ticket." },
           { label: "Canais de Logs", value: "config_log_channels", emoji: "📋", description: "Escolha destinos de logs de filas, tickets, apostas e erros." },
           { label: "Configurar painel de Tickets", value: "config_ticket_panel", emoji: "🖼️", description: "Edite título, descrição, banner, thumbnail e cor." },
+          { label: "Visual da embed inicial do ticket", value: "config_ticket_welcome_visual", emoji: "🎟️", description: "Edite a embed enviada quando um ticket é aberto." },
           { label: "Emojis do painel de tickets", value: "config_ticket_management_emojis", emoji: "🎟️", description: "Edite os emojis das opções de gerenciamento do ticket." },
           { label: "Ver configuração completa", value: "config_view", emoji: "🔎", description: "Veja um resumo de todas as configurações." },
           { label: "Salvar configurações", value: "config_save", emoji: "💾", description: "Salve imediatamente as alterações atuais." }
@@ -2515,6 +2543,56 @@ function ticketManagementEmojiModal() {
       .setMaxLength(100)
       .setValue(values[key] || ""))
   ));
+  return modal;
+}
+
+function ticketWelcomeVisualModal() {
+  const c = db.config;
+  const modal = new ModalBuilder()
+    .setCustomId("ticket_welcome_visual_modal")
+    .setTitle("Visual da embed inicial do ticket");
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId("ticket_welcome_title")
+      .setLabel("Título da embed")
+      .setPlaceholder("{emoji} TICKET DE {ASSUNTO}")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(256)
+      .setValue(c.ticketWelcomeTitle || "")),
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId("ticket_welcome_description")
+      .setLabel("Descrição da embed")
+      .setPlaceholder("Personalize o texto. Use {assunto}, {tipo} ou {criador}.")
+      .setStyle(TextInputStyle.Paragraph)
+      .setRequired(false)
+      .setMaxLength(4000)
+      .setValue(c.ticketWelcomeDescription || "")),
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId("ticket_welcome_banner")
+      .setLabel("Banner — URL da imagem")
+      .setPlaceholder("https://...")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(500)
+      .setValue(c.ticketWelcomeBanner || "")),
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId("ticket_welcome_thumbnail")
+      .setLabel("Thumbnail — URL da imagem")
+      .setPlaceholder("https://...")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(500)
+      .setValue(c.ticketWelcomeThumbnail || "")),
+    new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId("ticket_welcome_color")
+      .setLabel("Cor HEX")
+      .setPlaceholder("#5865F2")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(7)
+      .setValue(c.ticketWelcomeColor || c.embedColor || "#5865F2"))
+  );
   return modal;
 }
 
@@ -4766,7 +4844,7 @@ client.on("interactionCreate", async interaction => {
 
           // Mantém a embed normal do ticket e o menu visíveis após a atribuição.
           return interaction.message.edit(standardDiscordPayload({
-            embeds: [ticketPanelEmbed(ticket, ticketGuild)],
+            embeds: [await ticketWelcomeEmbed(ticket, ticketGuild)],
             components: ticketPanelComponents(ticket.id, ticket.claimedBy)
           })).catch(() => {});
         } catch (error) {
@@ -5339,6 +5417,33 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
+      if (interaction.customId === "ticket_welcome_visual_modal") {
+        if (!(await requireAdmin(interaction))) return;
+        const title = await resolveCustomEmojiShortcodes(interaction.fields.getTextInputValue("ticket_welcome_title").trim(), interaction.guild);
+        const description = await resolveCustomEmojiShortcodes(interaction.fields.getTextInputValue("ticket_welcome_description").trim(), interaction.guild);
+        const banner = interaction.fields.getTextInputValue("ticket_welcome_banner").trim();
+        const thumbnail = interaction.fields.getTextInputValue("ticket_welcome_thumbnail").trim();
+        const color = interaction.fields.getTextInputValue("ticket_welcome_color").trim() || db.config.embedColor || "#5865F2";
+
+        if (!validHex(color)) return deny(interaction, "❌ A cor deve estar no formato `#5865F2`.");
+        if (banner && !validUrl(banner)) return deny(interaction, "❌ A URL do banner é inválida.");
+        if (thumbnail && !validUrl(thumbnail)) return deny(interaction, "❌ A URL da thumbnail é inválida.");
+
+        db.config.ticketWelcomeTitle = title || "{emoji} TICKET DE {ASSUNTO}";
+        db.config.ticketWelcomeDescription = description || "Seu atendimento privado está pronto. Conte para a equipe como podemos ajudar.\n\n**Assunto:** {assunto}\nA equipe responsável foi avisada e responderá por aqui.\n\nSe precisar acrescentar alguma informação, pode enviar nesta conversa.";
+        db.config.ticketWelcomeBanner = banner || null;
+        db.config.ticketWelcomeThumbnail = thumbnail || null;
+        db.config.ticketWelcomeColor = color;
+        saveDatabase();
+
+        const preview = await ticketWelcomeEmbed({ type: "support", creatorId: interaction.user.id }, interaction.guild);
+        return interaction.reply({
+          content: "Visual salvo. Os próximos tickets usarão esta embed inicial; `{emoji}`, `{assunto}`, `{ASSUNTO}`, `{tipo}` e `{criador}` são preenchidos automaticamente.",
+          embeds: [preview],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       /* PAINEL DE TICKETS */
       if (interaction.customId === "ticket_panel_modal") {
         if (!(await requireAdmin(interaction))) return;
@@ -5681,6 +5786,10 @@ client.on("interactionCreate", async interaction => {
         if (selected === "config_ticket_management_emojis") {
           if (!(await requireAdmin(interaction))) return;
           return safeShowModal(interaction, ticketManagementEmojiModal());
+        }
+        if (selected === "config_ticket_welcome_visual") {
+          if (!(await requireAdmin(interaction))) return;
+          return safeShowModal(interaction, ticketWelcomeVisualModal());
         }
         if (selected === "config_ticket_channels") {
           return interaction.update({ embeds: [makeEmbed("CANAIS DOS TICKETS", "Escolha um canal para cada tipo de atendimento. Os seletores ficam abaixo desta embed; depois de escolher, você continuará nesta tela.")], content: "", components: configTicketChannelsComponents() });
