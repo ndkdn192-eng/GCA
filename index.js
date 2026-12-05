@@ -558,9 +558,9 @@ function playerHistoryPanel(user, entries) {
     `> **Partidas registradas:** \`${entries.length}\``,
     "",
     "**RESUMO**",
-    `> <a:Coroa:1472376915787780343> Vitórias: \`${totals.win || 0}\``,
-    `> <a:12759991347086664691:1520157951124574309> Derrotas: \`${totals.loss || 0}\``,
-    `> <:arquivo:1545472042709557398> Encerradas: \`${(totals.closed || 0) + (totals.cancelled || 0)}\``
+    `> Vitórias: \`${totals.win || 0}\``,
+    `> Derrotas: \`${totals.loss || 0}\``,
+    `> Encerradas: \`${(totals.closed || 0) + (totals.cancelled || 0)}\``
   ].join("\n")).setTimestamp();
 }
 
@@ -3153,12 +3153,12 @@ client.on("messageCreate", async message => {
       }
 
       await message.channel.send(standardDiscordPayload({
-        embeds: [makeEmbed("<:ferramenta:1554566240062808134> PAINEL DO RESPONSÁVEL", [
-          `<:ferramenta:1554566240062808134> **Ticket:** <#${ticket.channelId}>`,
-          `<:pessoas:1445619565718540488> **Responsável:** <@${message.author.id}>`,
+        embeds: [makeEmbed("PAINEL DO RESPONSÁVEL", [
+          `**Ticket:** <#${ticket.channelId}>`,
+          `**Responsável:** <@${message.author.id}>`,
           "",
           "Use o menu abaixo para gerenciar este atendimento.",
-          "<:cadeado:1558301054687518791> Somente cargos responsáveis podem executar as ações."
+          "Somente cargos responsáveis podem executar as ações."
         ].join("\n"))],
         components: ticketPanelComponents(ticket.id, ticket.claimedBy)
       })).catch(error => console.error("❌ Erro ao publicar painel .aux no ticket:", error));
